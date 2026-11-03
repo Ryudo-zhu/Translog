@@ -16,7 +16,21 @@ android {
         versionName = "0.0.1-fase0"
     }
 
+    // Keystore debug tetap (disimpan di repo) supaya setiap build CI bisa
+    // di-install sebagai update tanpa harus uninstall dulu. Hanya untuk debug.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
         }
