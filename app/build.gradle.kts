@@ -12,8 +12,8 @@ android {
         applicationId = "com.ronaldo.translog"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.0.1-fase0"
+        versionCode = 2
+        versionName = "0.1.0-fase1"
     }
 
     // Keystore debug tetap (disimpan di repo) supaya setiap build CI bisa
@@ -58,4 +58,15 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
+
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+
+    // Translasi offline + deteksi bahasa
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:language-id:17.0.6")
+
+    // Pinyin dengan tanda nada untuk kata Chinese
+    implementation("com.belerweb:pinyin4j:2.5.1")
 }

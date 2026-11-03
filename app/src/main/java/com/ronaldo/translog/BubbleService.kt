@@ -31,6 +31,14 @@ import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.widget.doAfterTextChanged
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
 /**
@@ -41,6 +49,10 @@ class BubbleService : Service() {
 
     private lateinit var windowManager: WindowManager
     private lateinit var store: WordStore
+    private lateinit var repo: CardRepository
+    private lateinit var settings: AppSettings
+    private lateinit var progress: Progress
+    private val scope = MainScope()
 
     private var bubbleView: TextView? = null
     private var popupView: View? = null
@@ -51,6 +63,9 @@ class BubbleService : Service() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         store = WordStore(this)
+        repo = CardRepository.get(this)
+        settings = AppSettings(this)
+        progress = Progress(this)
         isRunning = true
     }
 
@@ -71,6 +86,7 @@ class BubbleService : Service() {
     }
 
     override fun onDestroy() {
+        scope.cancel()
         hidePopup()
         bubbleView?.let { safeRemove(it) }
         bubbleView = null
@@ -225,10 +241,67 @@ class BubbleService : Service() {
         val btnContext = root.findViewById<TextView>(R.id.btn_context)
         val btnSave = root.findViewById<TextView>(R.id.btn_save)
         val btnClose = root.findViewById<TextView>(R.id.btn_close)
+        val btnExplain = root.findViewById<TextView>(R.id.btn_explain)
         val textStatus = root.findViewById<TextView>(R.id.text_status)
+        val textMeaning = root.findViewById<TextView>(R.id.text_meaning)
+        val textPinyin = root.findViewById<TextView>(R.id.text_pinyin)
+        val textExplain = root.findViewById<TextView>(R.id.text_explain)
+
+        val colorPrimary = ContextCompat.getColor(this, R.color.text_primary)
+        val colorSecondary = ContextCompat.getColor(this, R.color.text_secondary)
 
         inputTitle.setText(store.lastTitle())
         textStatus.text = statusText()
+
+        var translateJob: Job? = null
+        var result: TranslationResult? = null
+        var explanation: Explanation? = null
+
+        fun showHint(message: String) {
+            textMeaning.text = message
+            textMeaning.setTextColor(colorSecondary)
+            textMeaning.textSize = 13f
+        }
+
+        fun render(r: TranslationResult) {
+            val shown = explanation?.meaning?.takeIf { it.isNotBlank() } ?: r.meaning
+            textMeaning.text = shown
+            textMeaning.setTextColor(colorPrimary)
+            textMeaning.textSize = 17f
+            val py = explanation?.pinyin ?: r.pinyin
+            textPinyin.visibility = if (py.isNullOrBlank()) View.GONE else View.VISIBLE
+            textPinyin.text = py ?: ""
+        }
+
+        fun startTranslate() {
+            translateJob?.cancel()
+            result = null
+            explanation = null
+            textExplain.visibility = View.GONE
+            textPinyin.visibility = View.GONE
+            val term = inputTerm.text.toString().trim()
+            if (term.isEmpty()) {
+                showHint(getString(R.string.popup_placeholder))
+                return
+            }
+            showHint("Menerjemahkan…")
+            translateJob = scope.launch {
+                delay(450)
+                try {
+                    val r = TranslateEngine.translate(term) {
+                        showHint("Mengunduh model bahasa (sekali saja)…")
+                    }
+                    result = r
+                    render(r)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    showHint("Gagal menerjemahkan: ${e.message ?: "cek koneksi"}")
+                }
+            }
+        }
+
+        inputTerm.doAfterTextChanged { startTranslate() }
 
         btnContext.setOnClickListener {
             val show = inputContext.visibility != View.VISIBLE
@@ -237,19 +310,92 @@ class BubbleService : Service() {
             if (show) inputContext.requestFocus()
         }
 
+        btnExplain.setOnClickListener {
+            val term = inputTerm.text.toString().trim()
+            if (term.isEmpty()) return@setOnClickListener
+            val key = settings.geminiKey
+            if (key.isBlank()) {
+                Toast.makeText(this, "Isi Gemini API key di Settings Translog dulu", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            textExplain.visibility = View.VISIBLE
+            textExplain.setTextColor(colorSecondary)
+            textExplain.text = "Meminta penjelasan Gemini…"
+            scope.launch {
+                translateJob?.join()
+                val lang = result?.lang ?: if (containsHan(term)) "zh" else "en"
+                try {
+                    val ex = GeminiClient(key, settings.geminiModel).explain(
+                        term = term,
+                        lang = lang,
+                        context = inputContext.text.toString().trim().ifBlank { null },
+                        title = inputTitle.text.toString().trim().ifBlank { null },
+                    )
+                    explanation = ex
+                    textExplain.setTextColor(colorPrimary)
+                    textExplain.text = buildString {
+                        if (ex.wordType.isNotBlank()) append("[").append(ex.wordType).append("] ")
+                        append(ex.asText())
+                    }
+                    result?.let { render(it) } ?: run {
+                        textMeaning.text = ex.meaning
+                        textMeaning.setTextColor(colorPrimary)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    textExplain.setTextColor(colorSecondary)
+                    textExplain.text = "Gagal: ${e.message}"
+                }
+            }
+        }
+
         fun save() {
             val term = inputTerm.text.toString().trim()
             if (term.isEmpty()) {
                 inputTerm.error = "Kata masih kosong"
                 return
             }
-            store.add(
-                term = term,
-                context = inputContext.text.toString().trim(),
-                title = inputTitle.text.toString().trim(),
-            )
-            Toast.makeText(this, "Tersimpan: $term", Toast.LENGTH_SHORT).show()
-            hidePopup()
+            val contextText = inputContext.text.toString().trim().ifBlank { null }
+            val title = inputTitle.text.toString().trim()
+            btnSave.isEnabled = false
+            scope.launch {
+                // Tunggu terjemahan yang sedang berjalan (maks 4 detik) supaya arti ikut tersimpan.
+                withTimeoutOrNull(4_000) { translateJob?.join() }
+                if (result == null) {
+                    result = withTimeoutOrNull(4_000) {
+                        try {
+                            TranslateEngine.translate(term)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            null
+                        }
+                    }
+                }
+                val r = result
+                val ex = explanation
+                val lang = r?.lang ?: if (containsHan(term)) "zh" else "en"
+                val (_, created) = repo.addOrMerge(
+                    term = term,
+                    lang = lang,
+                    pinyin = ex?.pinyin ?: r?.pinyin,
+                    meaning = ex?.meaning?.takeIf { it.isNotBlank() } ?: r?.meaning ?: "",
+                    context = contextText,
+                    sourceTitle = title.ifBlank { null },
+                    explanation = ex?.asText(),
+                    wordType = ex?.wordType,
+                )
+                store.saveLastTitle(title)
+                val message = if (created) {
+                    progress.addXp(Progress.XP_NEW_WORD)
+                    "Tersimpan: $term  +${Progress.XP_NEW_WORD} XP"
+                } else {
+                    "Sudah ada di koleksi: $term"
+                }
+                Toast.makeText(this@BubbleService, message, Toast.LENGTH_SHORT).show()
+                hidePopup()
+            }
         }
 
         btnSave.setOnClickListener { save() }
@@ -299,7 +445,8 @@ class BubbleService : Service() {
 
     // ---------------------------------------------------------------- util
 
-    private fun statusText(): String = "Hari ini: ${store.countToday()} kata"
+    private fun statusText(): String =
+        "Hari ini: ${repo.countCreatedSince(startOfToday())} kata · Lv ${progress.level}"
 
     private fun safeRemove(view: View) {
         try {

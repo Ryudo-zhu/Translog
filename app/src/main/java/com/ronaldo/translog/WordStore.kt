@@ -69,6 +69,10 @@ class WordStore(context: Context) {
 
     fun lastTitle(): String = prefs.getString(KEY_LAST_TITLE, "") ?: ""
 
+    fun saveLastTitle(title: String) {
+        prefs.edit().putString(KEY_LAST_TITLE, title).apply()
+    }
+
     fun countToday(): Int {
         val start = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
