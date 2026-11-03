@@ -1,16 +1,25 @@
-# Translog — Fase 0 (prototype bubble + popup)
+# Translog
 
-Tujuan Fase 0: membuktikan bahwa **bubble mengambang + popup dengan keyboard** bisa jalan di atas aplikasi video yang kamu pakai, sebelum membangun translasi dan spaced repetition.
+Aplikasi Android untuk mencatat kata dari subtitle film (Inggris & Chinese Simplified), langsung tahu artinya dalam Bahasa Indonesia, lalu mengingatnya lewat quiz spaced repetition (FSRS).
 
-Isi Fase 0:
-- Bubble "T" mengambang yang bisa digeser dan menempel ke tepi layar
-- Tap bubble → popup di bagian atas layar dengan keyboard langsung aktif
-- Kolom kata, tombol "+ konteks" (kolom tersembunyi), judul film yang mengingat judul terakhir
-- Simpan → kata tercatat (penyimpanan sementara), popup tertutup, video tetap jalan
-- Layar utama: status izin, nyalakan/matikan bubble, daftar kata tersimpan
-- Notifikasi dengan tombol "Matikan"
+**Unduh APK terbaru:** halaman [Releases → latest](../../releases/tag/latest) (otomatis diperbarui setiap push ke `main`).
 
-Belum ada di Fase 0: translasi, pinyin, quiz FSRS, OCR (mulai Fase 1–2).
+## Fitur (Fase 1)
+- **Bubble mengambang** di atas aplikasi video; tap → popup di bagian atas layar dengan keyboard langsung aktif
+- **Terjemahan otomatis offline** (ML Kit) Inggris/Chinese → Indonesia saat mengetik; **pinyin bertanda nada** untuk Chinese
+- **Tombol Jelaskan** (Gemini API): arti sesuai konteks, jenis kata (slang/idiom/formal), contoh kalimat
+- Kolom **+ konteks** tersembunyi dan **judul film** yang mengingat judul terakhir; kata duplikat digabung
+- **Review FSRS-5**: Lupa/Sulit/Bisa/Mudah dengan pratinjau interval; kalimat konteks ditampilkan dengan kata dikosongkan
+- **XP, level, streak**: +5 kata baru, +2 Bisa/Mudah, +1 Lupa/Sulit, +20 jika semua review hari ini selesai
+- **Koleksi**: cari, filter bahasa & jenis kata, edit, hapus, jelaskan ulang
+- **Settings**: izin, API key & model Gemini, target retensi, kartu baru per hari, pengingat review harian
+- Kata dari Fase 0 otomatis dipindahkan dan diterjemahkan
+
+Pertama kali menerjemahkan dari suatu bahasa, model ML Kit (± 30 MB) diunduh sekali. Setelah itu terjemahan berjalan offline.
+
+### Mengaktifkan tombol Jelaskan
+1. Buka https://aistudio.google.com/apikey dan buat API key (gratis).
+2. Translog → **Settings** → tempel di **API key** → **Uji koneksi**.
 
 ## Cara build APK
 
@@ -34,7 +43,7 @@ Spesifikasi: Kotlin 2.1, AGP 8.10, Gradle 8.14, compileSdk/targetSdk 35, minSdk 
    Di HP Xiaomi/Oppo/Vivo/Realme, cek juga pengaturan *Autostart* dan *Battery saver* untuk Translog.
 4. Tap **Nyalakan bubble**.
 
-## Checklist uji Fase 0
+## Checklist uji Fase 0 (sudah lolos)
 
 Ulangi untuk setiap aplikasi: **FluxTV, Re:Anime, browser (Chrome)**, plus satu aplikasi lain yang sering dipakai.
 
@@ -56,7 +65,18 @@ Isi dengan ✓ / ✗ dan catat masalahnya. Syarat lanjut ke Fase 1: **popup munc
 ## Struktur kode
 ```
 app/src/main/java/com/ronaldo/translog/
-├── MainActivity.kt   # layar utama (Compose): izin, tombol bubble, daftar kata
-├── BubbleService.kt  # foreground service: bubble, popup, notifikasi
-└── WordStore.kt      # penyimpanan sementara Fase 0 (diganti Room + FSRS di Fase 1)
+├── MainActivity.kt     # navigasi 4 tab + helper izin
+├── HomeTab.kt          # ringkasan review, streak, level, bubble
+├── ReviewTab.kt        # sesi review FSRS
+├── CollectionTab.kt    # daftar kata, filter, edit
+├── SettingsTab.kt      # izin, Gemini, pengaturan review & pengingat
+├── BubbleService.kt    # bubble + popup translate di atas aplikasi lain
+├── TranslateEngine.kt  # ML Kit (deteksi bahasa + terjemahan) + pinyin4j
+├── GeminiClient.kt     # tombol Jelaskan (REST generateContent)
+├── Fsrs.kt             # algoritma FSRS-5
+├── CardRepository.kt   # database SQLite (card, review_log)
+├── Progress.kt         # XP, level, streak
+├── ReviewReminder.kt   # pengingat review harian
+├── AppSettings.kt      # pengaturan
+└── WordStore.kt        # posisi bubble & judul terakhir (data Fase 0)
 ```

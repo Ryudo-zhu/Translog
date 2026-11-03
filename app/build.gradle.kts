@@ -14,6 +14,11 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "0.1.0-fase1"
+
+        // Hanya prosesor HP (ARM) supaya APK lebih kecil; emulator x86 tidak didukung.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     // Keystore debug tetap (disimpan di repo) supaya setiap build CI bisa
