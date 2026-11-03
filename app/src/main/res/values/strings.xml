@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Translog</string>
+    <string name="notif_channel_name">Bubble Translog</string>
+    <string name="notif_title">Translog aktif</string>
+    <string name="notif_text">Tap bubble untuk mencatat kata</string>
+    <string name="notif_stop">Matikan</string>
+    <string name="popup_hint_term">Ketik kata atau istilah…</string>
+    <string name="popup_hint_context">Kalimat konteks (opsional)</string>
+    <string name="popup_hint_title">Judul film / episode</string>
+    <string name="popup_add_context">+ konteks</string>
+    <string name="popup_hide_context">− konteks</string>
+    <string name="popup_save">Simpan</string>
+    <string name="popup_close">Tutup</string>
+    <string name="popup_placeholder">Terjemahan akan muncul di sini mulai Fase 1.</string>
+</resources>
