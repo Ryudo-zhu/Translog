@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Translog</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="root"></div>
+<div class="scrim" id="scrim"></div>
+<div class="win" id="win" role="dialog" aria-modal="true" aria-labelledby="whTitle">
+ <div class="wh"><b id="whTitle"></b><button class="ib" id="wclose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+ <div class="wtabs" role="tablist" id="wtabs"></div>
+ <div class="wbody" id="wbody"></div>
+ <div class="wfoot" id="wfoot" hidden></div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

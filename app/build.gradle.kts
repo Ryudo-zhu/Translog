@@ -1,7 +1,6 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
@@ -12,8 +11,8 @@ android {
         applicationId = "com.ronaldo.translog"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.0-fase1"
+        versionCode = 3
+        versionName = "0.2.0"
 
         // Hanya prosesor HP (ARM) supaya APK lebih kecil; emulator x86 tidak didukung.
         ndk {
@@ -50,28 +49,19 @@ android {
         jvmTarget = "17"
     }
 
-    buildFeatures {
-        compose = true
-    }
 }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.activity:activity-compose:1.9.3")
-
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.activity:activity-ktx:1.9.3")
+    implementation("androidx.webkit:webkit:1.12.1")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 
-    // Translasi offline + deteksi bahasa
+    // On-device translation
     implementation("com.google.mlkit:translate:17.0.3")
-    implementation("com.google.mlkit:language-id:17.0.6")
 
-    // Pinyin dengan tanda nada untuk kata Chinese
+    // Tone-marked pinyin for Chinese words
     implementation("com.belerweb:pinyin4j:2.5.1")
 }

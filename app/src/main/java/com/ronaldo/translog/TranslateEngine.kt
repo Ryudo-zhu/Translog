@@ -1,8 +1,9 @@
 package com.ronaldo.translog
 
 import com.google.mlkit.common.model.DownloadConditions
-import com.google.mlkit.nl.languageid.LanguageIdentification
+import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
@@ -13,7 +14,7 @@ import net.sourceforge.pinyin4j.format.HanyuPinyinOutputFormat
 import net.sourceforge.pinyin4j.format.HanyuPinyinToneType
 import net.sourceforge.pinyin4j.format.HanyuPinyinVCharType
 
-/** Hasil terjemahan cepat (offline). */
+/** Result of an on-device translation. */
 data class TranslationResult(
     val term: String,
     val lang: String,
@@ -22,56 +23,68 @@ data class TranslationResult(
 )
 
 /**
- * Translasi offline dengan ML Kit: deteksi bahasa → terjemahan ke Bahasa Indonesia.
- * Untuk Chinese juga menghasilkan pinyin bertanda nada (pinyin4j).
+ * On-device translation with ML Kit: detect the language, then translate into the target.
+ * Chinese also gets tone-marked pinyin (pinyin4j).
  */
 object TranslateEngine {
 
-    private const val TARGET = TranslateLanguage.INDONESIAN
+    private val TARGETS = mapOf(
+        "id" to TranslateLanguage.INDONESIAN,
+        "en" to TranslateLanguage.ENGLISH,
+        "ms" to TranslateLanguage.MALAY,
+        "vi" to TranslateLanguage.VIETNAMESE,
+        "th" to TranslateLanguage.THAI,
+        "tl" to TranslateLanguage.TAGALOG,
+    )
 
-    private val languageId by lazy { LanguageIdentification.getClient() }
+    fun languageName(target: String): String = when (target) {
+        "en" -> "English"
+        "ms" -> "Malay"
+        "vi" -> "Vietnamese"
+        "th" -> "Thai"
+        "tl" -> "Filipino"
+        else -> "Indonesian"
+    }
+
     private val translators = HashMap<String, Translator>()
     private val readyModels = HashSet<String>()
 
-    /** Kode bahasa sumber yang didukung (mis. "en", "zh"). Default "en". */
-    suspend fun detect(text: String): String {
-        if (containsHan(text)) return TranslateLanguage.CHINESE
-        val tag = try {
-            languageId.identifyLanguage(text).await()
-        } catch (e: Exception) {
-            "und"
-        }
-        val supported = TranslateLanguage.fromLanguageTag(tag)
-        return if (tag == "und" || supported == null || supported == TARGET) {
-            TranslateLanguage.ENGLISH
-        } else {
-            supported
-        }
-    }
+    /** Source language. Translog studies English and Chinese, so any Han character means Chinese. */
+    fun detect(text: String): String =
+        if (containsHan(text)) TranslateLanguage.CHINESE else TranslateLanguage.ENGLISH
 
     /**
-     * Terjemahkan satu kata/istilah.
-     * @param onDownloading dipanggil jika model bahasa perlu diunduh dulu (sekali saja).
+     * Translate one word or phrase.
+     * @param onDownloading called when a language pack has to be downloaded first (once per language).
      */
-    suspend fun translate(term: String, onDownloading: () -> Unit = {}): TranslationResult {
+    suspend fun translate(term: String, targetCode: String = "id", onDownloading: () -> Unit = {}): TranslationResult {
+        val target = TARGETS[targetCode] ?: TranslateLanguage.INDONESIAN
         val lang = detect(term)
-        val translator = translatorFor(lang)
-        if (!readyModels.contains(lang)) {
-            onDownloading()
+        if (lang == target) {
+            return TranslationResult(term = term, lang = lang, pinyin = null, meaning = term)
+        }
+        val translator = translatorFor(lang, target)
+        val modelKey = "$lang>$target"
+        if (!readyModels.contains(modelKey)) {
+            val manager = RemoteModelManager.getInstance()
+            val missing = listOf(lang, target).filter { it != TranslateLanguage.ENGLISH }.any {
+                !manager.isModelDownloaded(TranslateRemoteModel.Builder(it).build()).await()
+            }
+            if (missing) onDownloading()
             translator.downloadModelIfNeeded(DownloadConditions.Builder().build()).await()
-            readyModels.add(lang)
+            readyModels.add(modelKey)
         }
         val meaning = translator.translate(term).await()
         val pinyin = if (lang == TranslateLanguage.CHINESE) pinyinOf(term) else null
         return TranslationResult(term = term, lang = lang, pinyin = pinyin, meaning = meaning)
     }
 
-    private fun translatorFor(lang: String): Translator =
+    private fun translatorFor(lang: String, target: String): Translator =
         synchronized(translators) {
-            translators.getOrPut(lang) {
+            translators.getOrPut("$lang>$target") {
                 val options = TranslatorOptions.Builder()
                     .setSourceLanguage(lang)
-                    .setTargetLanguage(TARGET)
+                    .setTargetLanguage(target)
                     .build()
                 Translation.getClient(options)
             }
