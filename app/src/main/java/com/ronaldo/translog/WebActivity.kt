@@ -40,7 +40,11 @@ import org.json.JSONObject
  */
 abstract class WebActivity : ComponentActivity() {
 
-    abstract val mode: String
+    /** "app" for the full app, "capture" for the compact Capture word window. */
+    protected abstract fun wantedMode(): String
+
+    var mode: String = "app"
+        private set
 
     lateinit var web: WebView
         private set
@@ -86,6 +90,7 @@ abstract class WebActivity : ComponentActivity() {
 
         root = FrameLayout(this)
         web = WebView(this)
+        mode = wantedMode()
         root.addView(web, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(root)
         applyColors()
@@ -171,11 +176,20 @@ abstract class WebActivity : ComponentActivity() {
         if (savedInstanceState != null) {
             web.restoreState(savedInstanceState)
         }
-        if (web.url == null) {
-            val tab = intent.getStringExtra(EXTRA_TAB)
-            web.loadUrl("https://$ASSET_HOST/assets/web/app.html?mode=$mode" + (tab?.let { "&tab=$it" } ?: ""))
-        }
+        if (web.url == null) loadPage(intent.getStringExtra(EXTRA_TAB))
         ReviewReminder.schedule(this)
+    }
+
+    private fun loadPage(tab: String? = null) {
+        mode = wantedMode()
+        applyColors()
+        web.loadUrl("https://$ASSET_HOST/assets/web/app.html?mode=$mode" + (tab?.let { "&tab=$it" } ?: ""))
+    }
+
+    /** Opened from the smart sidebar as a small window: switch to the compact Capture layout, and back. */
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        if (wantedMode() != mode) loadPage()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -272,12 +286,15 @@ abstract class WebActivity : ComponentActivity() {
     }
 }
 
-/** The full app: Today, Review, Library, Settings. */
+/**
+ * The full app: Today, Review, Library, Settings.
+ * In a floating or split-screen window (smart sidebar) it shows the compact Capture word layout instead.
+ */
 class MainActivity : WebActivity() {
-    override val mode = "app"
+    override fun wantedMode() = if (isInMultiWindowMode) "capture" else "app"
 }
 
-/** Opens straight to Capture word. Add it to the smart sidebar to use it while watching. */
+/** Always the compact Capture word layout. Reached from the "Capture word" shortcut. */
 class CaptureActivity : WebActivity() {
-    override val mode = "capture"
+    override fun wantedMode() = "capture"
 }

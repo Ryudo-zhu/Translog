@@ -8,10 +8,9 @@ Catch words from foreign film subtitles (English and Chinese), translate them on
 2. Open the file on your phone and allow "Install unknown apps" for your browser or file manager when Android asks.
 3. Updates install over the old version; your words stay.
 
-## Two app icons
+## Capture while watching
 
-- **Translog**: the full app (Today, Review, Library, Settings).
-- **Translog Capture**: opens straight to *Capture word*. Add it to the iQOO smart sidebar (or any floating-window app list) and open it while a film plays. It appears as a small window over the video.
+Add **Translog** to the iQOO smart sidebar (or any floating-window app list). When it opens as a small window over the video, it goes straight to *Capture word*; full screen, it shows the full app.
 
 Long-press the Translog icon for the *Capture word* and *Start review* shortcuts.
 

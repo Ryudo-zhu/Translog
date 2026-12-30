@@ -295,7 +295,7 @@ function cineHTML(c,w,later){
 /* ---------- Today ---------- */
 function renderHome(el){const w=waiting(),ms=masteredCount(),nm=nextMile(),prev=MILES.filter(m=>m<=ms).pop()||0,pct=nm?Math.round((ms-prev)/(nm-prev)*100):100;
  if(!S.cards.length){el.innerHTML=`${cineHTML(null,0)}<section class="hero"><h2 class="h">Your library is empty</h2>
-<ol class="how"><li>Play a film or series in any app.</li><li>When you hear a new word, open <b>Translog Capture</b> from your smart sidebar or floating-window menu.</li><li>Type it and tap Save word. It comes back for review right before you would forget it.</li></ol>
+<ol class="how"><li>Play a film or series in any app.</li><li>When you hear a new word, open <b>Translog</b> from your smart sidebar. In a small window it opens straight to Capture word.</li><li>Type it and tap Save word. It comes back for review right before you would forget it.</li></ol>
 <div class="acts"><button class="pri" id="eCatat">Capture your first word</button></div></section>`;
   el.querySelector('#eCatat').onclick=catatBtn;return}
  const week=S.cards.filter(c=>c.created>=now()-7*DAY).length;
@@ -386,7 +386,7 @@ function renderSettings(el){
 <section class="grp"><h2 class="sech">Review</h2><div class="fld"><label for="sNpd">New words per day<output id="vNpd">${S.npd}</output></label><input type="range" id="sNpd" min="5" max="50" step="5" value="${S.npd}"></div>
 <div class="fld"><label for="sRet">Target retention<output id="vRet">${Math.round(S.ret*100)}%</output></label><input type="range" id="sRet" min="80" max="95" step="1" value="${Math.round(S.ret*100)}"><p class="fhint">A higher target means you forget less often, but words come back more often.</p></div></section>
 <section class="grp"><h2 class="sech">Reminders</h2><div class="fld"><label for="sRem">Daily review reminder</label><select id="sRem"><option value="-1"${S.remind<0?' selected':''}>Off</option>${hrs.map(h=>`<option value="${h}"${S.remind==h?' selected':''}>${pad2(h)}:00</option>`).join('')}</select><p class="fhint">You get a notification at this time when words are due.</p></div></section>
-<section class="grp"><h2 class="sech">Capture while watching</h2><p class="fhint" style="margin-top:0">Add <b>Translog Capture</b> to your phone's smart sidebar or floating-window app list. It opens straight to Capture word in a small window over your video. You can also press and hold the Translog icon and choose Capture word.</p></section>
+<section class="grp"><h2 class="sech">Capture while watching</h2><p class="fhint" style="margin-top:0">Add <b>Translog</b> to your phone's smart sidebar. Opened from there as a small window over your video, it goes straight to Capture word. You can also press and hold the Translog icon and choose Capture word.</p></section>
 <section class="grp"><h2 class="sech">Backup</h2><p class="fhint" style="margin-top:0">${S.cards.length} ${S.cards.length==1?'word is':'words are'} stored on this phone only. Export a backup now and then.</p><div class="acts"><button class="sec" id="sEx">Export backup</button><button class="sec" id="sAnki">Export to Anki</button><label class="filebtn">Import backup<input type="file" id="sImp" accept="application/json,.json,text/plain" hidden></label></div><p class="note" id="ioMsg" aria-live="polite">${esc(ioText)}</p></section>
 <section class="grp"><p class="fhint" style="margin:0">Translog ${esc(CFG.version||'')}</p></section>`;
  el.querySelector('#sTarget').onchange=e=>{S.target=e.target.value;save();toast(`Translating into ${LANGS[S.target]}`)};
