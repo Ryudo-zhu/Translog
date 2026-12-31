@@ -17,6 +17,7 @@ Long-press the Translog icon for the *Capture word* and *Start review* shortcuts
 ## How it is built
 
 - UI: `app/src/main/assets/web/` (HTML, CSS, JS) shown in a WebView. Words are stored on the phone (WebView storage).
+- Offline English-Indonesian dictionary (`assets/web/dict-en-id.tsv`, 36k words from Wiktionary via kaikki.org and FreeDict, CC BY-SA 4.0). Rebuild it with the *Build dictionary* workflow (artifact + log), review it, then commit it.
 - Native (Kotlin): on-device translation with ML Kit + pinyin4j, Explain with Google Gemini (your own key, Settings → AI explanations), text-to-speech, export/import files, daily review reminder.
 - Words saved by the previous version are moved over on first launch.
 

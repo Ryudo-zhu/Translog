@@ -111,23 +111,39 @@ function osa(a,b,max){if(Math.abs(a.length-b.length)>max)return max+1;
   if(best>max)return max+1;p2=p;p=c}return p[n]}
 function suggest(input){const q=input.trim().toLowerCase().replace(/\s+/g,' ');if(q.length<3||han(q))return[];
  const phrases=[...new Set([...Object.keys(DICT).filter(k=>!han(k)),...S.cards.filter(c=>!han(c.term)).map(c=>c.term.toLowerCase())])];
- if(phrases.includes(q))return[];
+ if(phrases.includes(q)||(dicReady&&DIC.has(q)))return[];
  const out=new Map();
  for(const p of phrases){const d=osa(q,p,2);if(d>0&&d<=2)out.set(p,d-1.5)}
- const extra=phrases.flatMap(p=>p.split(' ')),known=new Set([...WORDS,...extra]);
+ const extra=phrases.flatMap(p=>p.split(' ')),known=new Set([...WORDS,...extra]);const inDict=x=>dicReady&&lemmas(x).some(k=>DIC.has(k));
  if(WORDS.length){const ws=q.split(' ');
-  ws.forEach((w,i)=>{const clean=w.replace(/[^a-z']/g,'');if(clean.length<3||known.has(clean))return;const max=clean.length<=4?1:2,cand=[];
+  ws.forEach((w,i)=>{const clean=w.replace(/[^a-z']/g,'');if(clean.length<3||known.has(clean)||inDict(clean))return;const max=clean.length<=4?1:2,cand=[];
    [...extra,...WORDS].forEach((x,rank)=>{const d=osa(clean,x,max);if(d<=max)cand.push([d,rank,x])});
    cand.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
    for(const[d,,x]of cand.slice(0,3)){const s=ws.slice();s[i]=x;const ph=s.join(' ');if(!out.has(ph))out.set(ph,d)}})}
  return[...out].sort((a,b)=>a[1]-b[1]).slice(0,4).map(x=>x[0])}
+
+/* ---------- offline dictionary (English -> Indonesian, from Wiktionary/FreeDict) ---------- */
+const DIC=new Map();let dicReady=false;
+fetch('dict-en-id.tsv').then(r=>r.ok?r.text():'').then(t=>{for(const line of t.split('\n')){if(!line||line[0]=='#')continue;const a=line.split('\t');if(a.length<3)continue;
+ const k=a[0].toLowerCase();if(!DIC.has(k))DIC.set(k,{word:a[0],pos:a[1],m:a[2].split('|')})}dicReady=DIC.size>0;if(MODE=='app'&&appTab=='settings')renderApp()}).catch(()=>{});
+function lemmas(w){const out=[w],add=x=>{if(x&&x.length>1&&!out.includes(x))out.push(x)};
+ if(/\s/.test(w))return out;
+ if(w.endsWith("'s"))add(w.slice(0,-2));
+ if(w.endsWith('ies'))add(w.slice(0,-3)+'y');if(w.endsWith('es'))add(w.slice(0,-2));if(w.endsWith('s')&&!w.endsWith('ss'))add(w.slice(0,-1));
+ if(w.endsWith('ied'))add(w.slice(0,-3)+'y');
+ if(w.endsWith('ed')){const b=w.slice(0,-2);add(b);add(b+'e');if(/([^aeiou])\1$/.test(b))add(b.slice(0,-1))}
+ if(w.endsWith('ing')){const b=w.slice(0,-3);add(b);add(b+'e');if(/([^aeiou])\1$/.test(b))add(b.slice(0,-1))}
+ if(w.endsWith('er'))add(w.slice(0,-2));if(w.endsWith('est'))add(w.slice(0,-3));if(w.endsWith('ly'))add(w.slice(0,-2));
+ return out}
+function dictLookup(term){if(!dicReady||S.target!='id'||han(term))return null;const w=term.trim().toLowerCase().replace(/\s+/g,' ').replace(/^[^a-z']+|[^a-z']+$/g,'');if(!w)return null;
+ for(const k of lemmas(w)){const e=DIC.get(k);if(e)return{lang:'en',arti:e.m[0],alt:e.m.slice(1,4),all:e.m.slice(),pos:e.pos,base:k!=w?e.word:'',dict:true}}return null}
 
 /* ---------- translation ---------- */
 const LANGS={id:'Indonesian',en:'English',ms:'Malay',vi:'Vietnamese',th:'Thai',tl:'Filipino'};
 const JENIS={umum:'common',istilah:'term',kasar:'vulgar'};
 const kind=j=>JENIS[j]||j||'';
 function lookup(term){if(S.target!='id')return null;const k=term.trim().toLowerCase();return DICT[k]?{...DICT[k],local:true}:null}
-async function translate(w,onNote){const local=lookup(w);if(local)return local;
+async function translate(w,onNote){const local=lookup(w)||dictLookup(w);if(local)return local;
  if(!TL)return null;
  const r=await nat('translate',[w,S.target],onNote);
  const arti=String(r.arti||'').trim();
@@ -221,7 +237,7 @@ const useAI=()=>!!(TL&&CFG.hasKey&&S.engine!='offline');
 const AIC=new Map();let aiPending=false,saveT=null;
 function show(r){if(!r){mean.className='mean wait';mean.textContent=TL?'No meaning found. Check the spelling, or tap Explain.':'Translation runs in the Android app.';py.textContent='';srcl.textContent='';return}
  mean.className='mean';mean.innerHTML=esc(r.arti||'')+(r.jenis?`<span class="tag">${esc(kind(r.jenis))}</span>`:'');py.textContent=r.pinyin||'';
- srcl.textContent=r.ai?'Gemini'+(r.alt&&r.alt.length?' · Also: '+r.alt.join(' · '):''):r.local?'':TL?'On-phone translation'+(S.engine!='offline'&&!CFG.hasKey?' · Add a Gemini key in Settings for better meanings':''):''}
+ srcl.textContent=r.dict?'Dictionary'+(r.base?` · from “${r.base}”`:'')+(r.alt&&r.alt.length?' · Also: '+r.alt.join(' · '):''):r.ai?'Gemini'+(r.alt&&r.alt.length?' · Also: '+r.alt.join(' · '):''):r.local?'':TL?'On-phone translation'+(S.engine!='offline'&&!CFG.hasKey?' · Add a Gemini key in Settings for better meanings':''):''}
 const ERR={offline:'No internet. Translog needs it once to download each language pack.',failed:'Could not translate. Try again.',no_bridge:'Translation runs in the Android app.'};
 const AIERR={bad_key:'Gemini did not accept the API key. Check it in Settings.',no_key:'Add your Gemini API key in Settings, under Gemini.',quota:'Gemini limit reached. Wait a minute and try again.',timeout:'Gemini took too long to answer.'};
 /* Ask Gemini for a context-aware meaning (plus explanation, alternatives). Cached per word, context and language. */
@@ -237,7 +253,7 @@ async function aiTranslate(w,my){const c=ctx.value.trim(),key=S.target+'|'+w.toL
 function run(fromChip){clearTimeout(timer);clearTimeout(stimer);clearTimeout(saveT);ctrl&&ctrl.abort();cur=null;busy=false;aiPending=false;saveQueued=false;guard.hidden=true;exp.style.display='none';sayBtn.hidden=true;srcl.textContent='';const w=term.value.trim();if(!w)return idle();busy=true;
  if(!fromChip)stimer=setTimeout(()=>drawSugg(suggest(w)),180);else drawSugg([]);
  mean.className='mean wait';mean.textContent='Translating…';
- const local=lookup(w);
+ const local=lookup(w)||dictLookup(w);
  timer=setTimeout(async()=>{ctrl=new AbortController();const my=ctrl;
   let r=null,err=null;
   try{r=await translate(w,k=>{if(!my.signal.aborted&&k=='downloading')mean.textContent='Downloading the language pack. This happens once…'})}catch(e){err=e}
@@ -246,6 +262,10 @@ function run(fromChip){clearTimeout(timer);clearTimeout(stimer);clearTimeout(sav
   const ai=!local&&useAI()&&(r||!suggest(w).length);
   if(r)show(r);else if(err&&!ai){mean.className='mean wait';mean.textContent=ERR[err.code]||ERR.failed}else if(!ai)show(null);
   if(r)sayBtn.hidden=!canSpeak;
+  /* Dictionary hit: let the on-phone translator pick which listed meaning is the usual one. */
+  if(r&&r.dict&&TL&&r.all.length>1)nat('translate',[r.base||w,S.target]).then(mk=>{if(my.signal.aborted||!cur||cur.term!==w||cur.ai)return;
+   const a=String(mk.arti||'').trim().toLowerCase(),all=cur.all.slice(),i=all.findIndex(x=>x.toLowerCase()==a);
+   if(i>0){all.unshift(all.splice(i,1)[0]);Object.assign(cur,{arti:all[0],alt:all.slice(1,4),all});show(cur)}}).catch(()=>{});
   if(ai){aiPending=true;if(r)srcl.textContent='Checking the meaning with Gemini…';else{mean.className='mean wait';mean.textContent='Translating with Gemini…'}
    try{await aiTranslate(w,my)}catch(e){if(my.signal.aborted)return;
     if(r)srcl.textContent=e&&(e.code=='quota'||e.code=='timeout')?AIERR[e.code]+' Showing the on-phone translation.':'Gemini did not answer'+(e&&e.msg?': '+e.msg.slice(0,140):'')+'. Showing the on-phone translation.';
@@ -269,7 +289,7 @@ function doSave(force){const w=term.value.trim();if(!w){term.focus();return}
  if((busy||aiPending)&&!force){saveQueued=true;if(aiPending)srcl.textContent='Saving once Gemini answers…';else{mean.className='mean wait';mean.textContent='Saving once the meaning loads…'}
   clearTimeout(saveT);if(aiPending)saveT=setTimeout(()=>{if(saveQueued&&aiPending&&cur){saveQueued=false;aiPending=false;ctrl&&ctrl.abort();doSave(true)}},4000);return}
  clearTimeout(saveT);
- const r=cur||lookup(w);
+ const r=cur||lookup(w)||dictLookup(w);
  const opts=!r&&!force?suggest(w).slice(0,2):[];
  if(opts.length){guard.hidden=false;
   guard.innerHTML=`<div>No meaning found for <b>${esc(w)}</b>. It may be a typo.</div><div class="row">${opts.map(o=>`<button class="softb" data-fix="${esc(o)}">Use “${esc(o)}”</button>`).join('')}<button class="ghost" data-asis="1">Save as typed</button></div>`;
@@ -404,7 +424,7 @@ function renderSettings(el){
  el.innerHTML=`<section class="grp"><h2 class="sech">Translation</h2><div class="fld"><label for="sTarget">Translate into</label><select id="sTarget">${Object.entries(LANGS).map(([k,v])=>`<option value="${k}"${S.target==k?' selected':''}>${v}</option>`).join('')}</select>
 </div>
 <div class="fld"><label for="sEng">Translation engine</label><select id="sEng"><option value="ai"${S.engine!='offline'?' selected':''}>Gemini: most accurate</option><option value="offline"${S.engine=='offline'?' selected':''}>On this phone only</option></select>
-<p class="fhint">${S.engine=='offline'?'Fast and works offline, but less accurate for slang and idioms. The first word in a new language downloads a language pack of about 30 MB.':CFG.hasKey?'Reads the word in context, like a native speaker, and lists other meanings. Needs internet. A quick on-phone translation shows first.':'Gemini needs your API key, added below. Until then, words are translated on this phone.'}</p></div></section>
+<p class="fhint">${S.engine=='offline'?'Uses the offline dictionary, then on-phone translation. Works without internet, but is weaker on slang and idioms.':CFG.hasKey?'English words in the offline dictionary show instantly. Gemini is asked only for slang, idioms and words the dictionary does not have, and for Explain.':'Gemini needs your API key, added below. Until then, words are translated on this phone.'}</p></div></section>
 <section class="grp"><h2 class="sech">Gemini</h2><div class="fld"><label for="sKey">Gemini API key</label><input id="sKey" type="password" autocomplete="off" spellcheck="false" placeholder="${CFG.hasKey?'Key saved. Paste a new key to replace it.':'Paste your key'}">
 <p class="fhint">Gemini translates words in context and powers Explain, using your own key. Get a free key at <a href="https://aistudio.google.com/apikey" style="color:var(--ink)">aistudio.google.com/apikey</a>. The key stays on this phone.</p></div>
 <div class="fld"><label for="sModel">Model</label><input id="sModel" autocomplete="off" spellcheck="false" value="${esc(CFG.model||'')}"></div>
@@ -414,7 +434,7 @@ function renderSettings(el){
 <section class="grp"><h2 class="sech">Reminders</h2><div class="fld"><label for="sRem">Daily review reminder</label><select id="sRem"><option value="-1"${S.remind<0?' selected':''}>Off</option>${hrs.map(h=>`<option value="${h}"${S.remind==h?' selected':''}>${pad2(h)}:00</option>`).join('')}</select><p class="fhint">You get a notification at this time when words are due.</p></div></section>
 <section class="grp"><h2 class="sech">Capture while watching</h2><p class="fhint" style="margin-top:0">Add <b>Translog</b> to your phone's smart sidebar. Opened from there as a small window over your video, it goes straight to Capture word. You can also press and hold the Translog icon and choose Capture word.</p></section>
 <section class="grp"><h2 class="sech">Backup</h2><p class="fhint" style="margin-top:0">${S.cards.length} ${S.cards.length==1?'word is':'words are'} stored on this phone only. Export a backup now and then.</p><div class="acts"><button class="sec" id="sEx">Export backup</button><button class="sec" id="sAnki">Export to Anki</button><label class="filebtn">Import backup<input type="file" id="sImp" accept="application/json,.json,text/plain" hidden></label></div><p class="note" id="ioMsg" aria-live="polite">${esc(ioText)}</p></section>
-<section class="grp"><p class="fhint" style="margin:0">Translog ${esc(CFG.version||'')}</p></section>`;
+<section class="grp"><p class="fhint" style="margin:0">Translog ${esc(CFG.version||'')}${dicReady?` · Offline dictionary: ${DIC.size.toLocaleString('en')} English words from Wiktionary and FreeDict (CC BY-SA 4.0)`:''}</p></section>`;
  el.querySelector('#sTarget').onchange=e=>{S.target=e.target.value;save();toast(`Translating into ${LANGS[S.target]}`)};
  el.querySelector('#sEng').onchange=e=>{S.engine=e.target.value;save();renderSettings(el);toast(S.engine=='offline'?'Translating on this phone only':'Translating with Gemini')};
  const npd=el.querySelector('#sNpd'),ret=el.querySelector('#sRet');

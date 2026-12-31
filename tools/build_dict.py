@@ -174,7 +174,27 @@ def freedict():
     return True
 
 
+STOP = {"si", "sang", "kah", "lah", "pun", "nya", "dah", "tah", "kan"}
+
+
+def clean(meanings):
+    """Drop particles and, when better options exist, words Indonesian text almost never uses
+    (wordfreq zipf 0: archaic, regional or noisy inverted glosses)."""
+    try:
+        from wordfreq import zipf_frequency
+    except ImportError:
+        zipf_frequency = None
+    m = [x for x in meanings if x.lower() not in STOP] or meanings
+    if zipf_frequency is None or len(m) < 2:
+        return m
+    freq = lambda x: min(zipf_frequency(p, "id") for p in x.split())  # noqa: E731
+    known = [x for x in m if freq(x) > 0]
+    return known or m
+
+
 def main():
+    if len(sys.argv) > 2 and sys.argv[1] == '--clean':
+        return reclean(sys.argv[2])
     ok_k = kaikki()
     ok_f = freedict()
     indonesian_inverted()
@@ -182,9 +202,10 @@ def main():
         sys.exit("no source could be read")
     rows = []
     for e in entries.values():
-        if not e["m"]:
+        m = clean(e["m"])
+        if not m:
             continue
-        rows.append(f'{e["word"]}\t{",".join(e["pos"][:3])}\t{"|".join(e["m"][:MAX_MEANINGS])}')
+        rows.append(f'{e["word"]}\t{",".join(e["pos"][:3])}\t{"|".join(m[:MAX_MEANINGS])}')
     rows.sort(key=str.lower)
     with open(OUT, "w", encoding="utf-8") as f:
         f.write("# Translog English-Indonesian dictionary. From Wiktionary (via kaikki.org) and FreeDict (WikDict).\n")
@@ -193,7 +214,21 @@ def main():
     print(f"wrote {len(rows)} headwords to {OUT}")
     for w in ["swim", "happy", "angry", "tired", "ghost", "break a leg", "swamped", "run", "get", "awkward", "nail", "long shot", "hang out", "cringe"]:
         e = entries.get(w)
-        print(f"  {w}: {e['m'][:MAX_MEANINGS] if e else '-'}")
+        print(f"  {w}: {clean(e['m'])[:MAX_MEANINGS] if e else '-'}")
+
+
+def reclean(path):
+    """Re-apply clean() to an existing dictionary file in place."""
+    lines = open(path, encoding="utf-8").read().splitlines()
+    out = []
+    for line in lines:
+        if line.startswith("#"):
+            out.append(line)
+            continue
+        w, pos, m = line.split("\t")
+        out.append(f"{w}\t{pos}\t{'|'.join(clean(m.split('|'))[:MAX_MEANINGS])}")
+    open(path, "w", encoding="utf-8").write("\n".join(out) + "\n")
+    print(f"cleaned {len(out)} lines")
 
 
 if __name__ == "__main__":

@@ -18,7 +18,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Build English-Indonesian dictionary
-        run: python3 tools/build_dict.py
+        run: |
+          pip install wordfreq
+          python3 tools/build_dict.py
       - uses: actions/upload-artifact@v4
         with:
           name: dict-en-id
