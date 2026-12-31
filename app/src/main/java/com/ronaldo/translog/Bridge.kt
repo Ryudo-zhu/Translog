@@ -100,7 +100,8 @@ class Bridge(private val activity: WebActivity) {
                 done(
                     id,
                     JSONObject().put("ok", true).put("arti", v.meaning).put("penjelasan", v.explanation)
-                        .put("jenis", v.wordType).put("pinyin", v.pinyin ?: "").put("contoh", v.example),
+                        .put("jenis", v.wordType).put("pinyin", v.pinyin ?: "").put("contoh", v.example)
+                        .put("alt", JSONArray(v.alternatives)),
                 )
             } catch (e: GeminiException) {
                 fail(id, e.code)

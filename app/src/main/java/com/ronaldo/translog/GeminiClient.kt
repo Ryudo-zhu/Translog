@@ -16,6 +16,7 @@ data class Explanation(
     val wordType: String,
     val pinyin: String?,
     val example: String,
+    val alternatives: List<String>,
 )
 
 /** A Gemini failure the page can explain: bad_key, quota or failed. */
@@ -37,12 +38,13 @@ class GeminiClient(private val apiKey: String, private val model: String) {
             else -> lang
         }
         val prompt = buildString {
-            appendLine("You are a dictionary for a language learner whose own language is $targetLanguage.")
+            appendLine("You are a translator and dictionary for a language learner whose own language is $targetLanguage. They are watching a film or series with subtitles.")
             appendLine("Word or phrase: \"$term\" (language: $langName). The learner may have misspelled it; if so, explain the most likely intended word.")
             if (!context.isNullOrBlank()) appendLine("Subtitle line where it appeared: \"$context\".")
             if (!title.isNullOrBlank()) appendLine("Film or series: \"$title\".")
             appendLine("Reply with ONLY a JSON object with these keys:")
-            appendLine("- \"arti\": a short meaning in $targetLanguage that fits the context (at most 8 words)")
+            appendLine("- \"arti\": the meaning in natural, everyday $targetLanguage as a native speaker would say it in film dialogue, fitting the context if given (at most 8 words). Translate idioms and slang by meaning, never word by word.")
+            appendLine("- \"alt\": an array of up to 3 other common meanings in $targetLanguage, different from arti; empty if there are none")
             appendLine("- \"penjelasan\": an explanation in $targetLanguage, at most 40 words; say if it is slang, an idiom or vulgar")
             appendLine("- \"jenis\": one of common, slang, idiom, formal, term, vulgar")
             appendLine("- \"pinyin\": tone-marked pinyin if the word is Chinese, otherwise an empty string")
@@ -56,7 +58,7 @@ class GeminiClient(private val apiKey: String, private val model: String) {
             )
             .put(
                 "generationConfig",
-                JSONObject().put("responseMimeType", "application/json").put("temperature", 0.3),
+                JSONObject().put("responseMimeType", "application/json").put("temperature", 0.2),
             )
 
         val safeModel = URLEncoder.encode(model.removePrefix("models/"), "UTF-8")
@@ -88,6 +90,9 @@ class GeminiClient(private val apiKey: String, private val model: String) {
                 wordType = json.optString("jenis").trim().lowercase(),
                 pinyin = json.optString("pinyin").trim().ifBlank { null },
                 example = json.optString("contoh").trim(),
+                alternatives = json.optJSONArray("alt")?.let { a ->
+                    (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotEmpty() }.take(3)
+                } ?: emptyList(),
             )
         } finally {
             conn.disconnect()

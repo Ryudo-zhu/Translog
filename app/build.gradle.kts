@@ -11,8 +11,8 @@ android {
         applicationId = "com.ronaldo.translog"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.2.1"
 
         // Hanya prosesor HP (ARM) supaya APK lebih kecil; emulator x86 tidak didukung.
         ndk {

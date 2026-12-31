@@ -214,6 +214,8 @@ body.capture .wtabs{display:flex}
 .res .m{flex:1}
 .mean{font-family:var(--cap);font-size:1.125rem;font-weight:700}
 .mean.wait{font-family:var(--ui);font-size:.875rem;font-weight:400;color:var(--mute)}
+.srcl{font-size:.875rem;color:var(--mute);margin:-4px 0 8px;line-height:1.4}
+.srcl:empty{display:none}
 .exp{font-size:.875rem;margin:4px 0 8px;display:none;line-height:1.5}
 .exp .mute{display:block;margin-top:4px}
 #ctx{font-family:var(--cap);resize:none;margin-top:4px}

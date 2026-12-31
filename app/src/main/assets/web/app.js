@@ -27,7 +27,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const $=id=>document.getElementById(id);
 
 /* ---------- state ---------- */
-const DEF={cards:[],log:[],xp:0,streak:0,best:0,lastDay:null,title:'',ret:0.9,npd:15,remind:19,target:'id',asked:false};
+const DEF={cards:[],log:[],xp:0,streak:0,best:0,lastDay:null,title:'',ret:0.9,npd:15,remind:19,target:'id',asked:false,engine:'ai'};
 let S={...DEF};
 function load(){try{const raw=localStorage.getItem(KEY);S=Object.assign({...DEF},raw?JSON.parse(raw):{})}catch(e){S={...DEF}}}
 load();
@@ -197,12 +197,13 @@ const form=document.createElement('div');form.className='form';
 form.innerHTML=`<input id="term" placeholder="Type a word or phrase" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="Word or phrase">
 <div class="sugg" id="sugg" aria-live="polite"></div>
 <div class="res"><div class="m" aria-live="polite"><div id="mean" class="mean wait">The meaning appears as you type.</div><div id="py" class="py"></div></div><button class="ib" id="say" aria-label="Play pronunciation" hidden>${svg('spk')}</button><button class="softb small" id="explain">Explain</button></div>
+<p class="srcl" id="srcl" aria-live="polite"></p>
 <div class="exp" id="exp" aria-live="polite"></div>
 <textarea id="ctx" rows="2" placeholder="Subtitle line (optional)" style="display:none" aria-label="Subtitle line"></textarea>
 <button class="chipT" id="tchip" aria-label="Change title"></button><input id="title" class="mt" placeholder="Film or episode title" aria-label="Film or episode title" enterkeyhint="done" hidden>
 <div class="guard" id="guard" hidden></div>
 <div class="row"><button class="ghost small" id="ctxbtn">+ Context</button><span class="sp"></span><button class="pri" id="save">Save word</button></div>`;
-const term=form.querySelector('#term'),mean=form.querySelector('#mean'),py=form.querySelector('#py'),exp=form.querySelector('#exp'),ctx=form.querySelector('#ctx'),title=form.querySelector('#title'),sugg=form.querySelector('#sugg'),guard=form.querySelector('#guard'),sayBtn=form.querySelector('#say'),tchip=form.querySelector('#tchip'),ctxbtn=form.querySelector('#ctxbtn');
+const term=form.querySelector('#term'),mean=form.querySelector('#mean'),py=form.querySelector('#py'),exp=form.querySelector('#exp'),ctx=form.querySelector('#ctx'),title=form.querySelector('#title'),sugg=form.querySelector('#sugg'),guard=form.querySelector('#guard'),sayBtn=form.querySelector('#say'),tchip=form.querySelector('#tchip'),ctxbtn=form.querySelector('#ctxbtn'),srcl=form.querySelector('#srcl');
 function drawChip(){tchip.hidden=!title.hidden;tchip.innerHTML=`From <b>${esc(title.value||'No title')}</b> · Change`}
 tchip.onclick=()=>{title.hidden=false;tchip.hidden=true;title.focus()};
 const commitTitle=()=>{const v=title.value.trim();if(v){S.title=v;save();title.hidden=true;drawChip()}};
@@ -212,39 +213,62 @@ sayBtn.onclick=()=>speak(term.value.trim(),cur?cur.lang:(han(term.value)?'zh':'e
 let cur=null,ctrl=null,timer=null,stimer=null,busy=false,saveQueued=false;
 function fillForm(w,keep){if(keep&&term.value)return;title.value=S.title;title.hidden=!!S.title;drawChip();term.value=w||'';cur=null;exp.style.display='none';
  ctx.value='';ctx.style.display='none';ctxbtn.textContent='+ Context';w?run():idle()}
-function idle(){guard.hidden=true;sayBtn.hidden=true;mean.className='mean wait';mean.textContent='The meaning appears as you type.';py.textContent='';drawSugg([])}
+function idle(){srcl.textContent='';guard.hidden=true;sayBtn.hidden=true;mean.className='mean wait';mean.textContent='The meaning appears as you type.';py.textContent='';drawSugg([])}
 function drawSugg(list){const l=[...new Set(list)].slice(0,4);sugg.classList.toggle('on',l.length>0);
  sugg.innerHTML=l.length?'<span>Did you mean</span>'+l.map(s=>`<button class="chip" data-s="${esc(s)}">${esc(s)}</button>`).join(''):''}
 sugg.addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(!b)return;term.value=b.dataset.s;drawSugg([]);run(true);term.focus()});
-function show(r){if(!r){mean.className='mean wait';mean.textContent=TL?'No meaning found. Check the spelling, or tap Explain.':'Translation runs in the Android app.';py.textContent='';return}
- mean.className='mean';mean.innerHTML=esc(r.arti||'')+(r.jenis?`<span class="tag">${esc(kind(r.jenis))}</span>`:'');py.textContent=r.pinyin||''}
+const useAI=()=>!!(TL&&CFG.hasKey&&S.engine!='offline');
+const AIC=new Map();let aiPending=false,saveT=null;
+function show(r){if(!r){mean.className='mean wait';mean.textContent=TL?'No meaning found. Check the spelling, or tap Explain.':'Translation runs in the Android app.';py.textContent='';srcl.textContent='';return}
+ mean.className='mean';mean.innerHTML=esc(r.arti||'')+(r.jenis?`<span class="tag">${esc(kind(r.jenis))}</span>`:'');py.textContent=r.pinyin||'';
+ srcl.textContent=r.alt&&r.alt.length?'Also: '+r.alt.join(' · '):''}
 const ERR={offline:'No internet. Translog needs it once to download each language pack.',failed:'Could not translate. Try again.',no_bridge:'Translation runs in the Android app.'};
-function run(fromChip){clearTimeout(timer);clearTimeout(stimer);ctrl&&ctrl.abort();cur=null;busy=false;saveQueued=false;guard.hidden=true;exp.style.display='none';sayBtn.hidden=true;const w=term.value.trim();if(!w)return idle();busy=true;
+const AIERR={bad_key:'Gemini did not accept the API key. Check it in Settings.',no_key:'Add your Gemini API key in Settings, under Gemini.',quota:'Gemini limit reached. Wait a minute and try again.'};
+/* Ask Gemini for a context-aware meaning (plus explanation, alternatives). Cached per word, context and language. */
+async function aiTranslate(w,my){const c=ctx.value.trim(),key=S.target+'|'+w.toLowerCase()+'|'+c;
+ let v=AIC.get(key);
+ if(!v){v=await nat('explain',[w,cur?cur.lang:(han(w)?'zh':'en'),c,title.value.trim(),S.target]);AIC.set(key,v)}
+ if(my&&my.signal.aborted||term.value.trim()!==w)return false;
+ const alt=(Array.isArray(v.alt)?v.alt:[]).map(String).filter(x=>x&&x.toLowerCase()!=String(v.arti||'').toLowerCase()).slice(0,3);
+ cur={lang:han(w)?'zh':'en',pinyin:'',...(cur||{}),term:w,arti:String(v.arti||(cur&&cur.arti)||''),alt,jenis:String(v.jenis||(cur&&cur.jenis)||''),
+  penjelasan:String(v.penjelasan||''),contoh:String(v.contoh||''),ctxUsed:c,ai:true};
+ if(!cur.pinyin&&v.pinyin)cur.pinyin=String(v.pinyin);
+ show(cur);sayBtn.hidden=!canSpeak;guard.hidden=true;return true}
+function run(fromChip){clearTimeout(timer);clearTimeout(stimer);clearTimeout(saveT);ctrl&&ctrl.abort();cur=null;busy=false;aiPending=false;saveQueued=false;guard.hidden=true;exp.style.display='none';sayBtn.hidden=true;srcl.textContent='';const w=term.value.trim();if(!w)return idle();busy=true;
  if(!fromChip)stimer=setTimeout(()=>drawSugg(suggest(w)),180);else drawSugg([]);
  mean.className='mean wait';mean.textContent='Translating…';
+ const local=lookup(w);
  timer=setTimeout(async()=>{ctrl=new AbortController();const my=ctrl;
-  try{const r=await translate(w,k=>{if(!my.signal.aborted&&k=='downloading')mean.textContent='Downloading the language pack. This happens once…'});if(my.signal.aborted)return;
-   cur=r?{...r,term:w}:null;show(r);sayBtn.hidden=!canSpeak;busy=false;if(saveQueued){saveQueued=false;doSave()}}
-  catch(e){if(my.signal.aborted)return;busy=false;mean.className='mean wait';mean.textContent=ERR[e&&e.code]||ERR.failed;if(saveQueued){saveQueued=false;doSave(true)}}},lookup(w)?120:400)}
+  let r=null,err=null;
+  try{r=await translate(w,k=>{if(!my.signal.aborted&&k=='downloading')mean.textContent='Downloading the language pack. This happens once…'})}catch(e){err=e}
+  if(my.signal.aborted)return;
+  cur=r?{...r,term:w}:null;busy=false;
+  const ai=!local&&useAI()&&(r||!suggest(w).length);
+  if(r)show(r);else if(err&&!ai){mean.className='mean wait';mean.textContent=ERR[err.code]||ERR.failed}else if(!ai)show(null);
+  if(r)sayBtn.hidden=!canSpeak;
+  if(ai){aiPending=true;if(r)srcl.textContent='Checking the meaning with Gemini…';else{mean.className='mean wait';mean.textContent='Translating with Gemini…'}
+   try{await aiTranslate(w,my)}catch(e){if(my.signal.aborted)return;
+    if(r)srcl.textContent=e&&e.code=='quota'?'Gemini limit reached. Showing the on-phone translation.':'';
+    else{mean.className='mean wait';mean.textContent=AIERR[e&&e.code]||(err?ERR[err.code]||ERR.failed:'No meaning found. Check the spelling.')}}
+   if(my.signal.aborted)return;aiPending=false}
+  if(saveQueued){saveQueued=false;doSave(!cur&&!!err)}},local?120:(useAI()?550:400))}
 term.addEventListener('input',()=>run(false));
 term.addEventListener('keydown',e=>{if(e.key=='Enter'){e.preventDefault();doSave(false)}});
 function showExp(){exp.style.display='block';exp.innerHTML=`${esc(cur.penjelasan)}${cur.contoh?`<span class="mute">Example: ${esc(cur.contoh)}</span>`:''}`}
 form.querySelector('#explain').onclick=async()=>{const w=term.value.trim();exp.style.display='block';
  if(!w){exp.textContent='Type a word first.';return}
- if(cur&&cur.penjelasan){showExp();return}
+ if(cur&&cur.penjelasan&&(cur.ctxUsed===undefined||cur.ctxUsed===ctx.value.trim())){showExp();return}
  if(!TL){exp.textContent='Explanations run in the Android app.';return}
- if(!CFG.hasKey){exp.innerHTML='Explain uses Google Gemini. Add your API key in Settings, under AI explanations.';return}
+ if(!CFG.hasKey){exp.innerHTML='Explain uses Google Gemini. Add your API key in Settings, under Gemini.';return}
  exp.textContent='Explaining…';
- try{const v=await nat('explain',[w,cur?cur.lang:(han(w)?'zh':'en'),ctx.value.trim(),title.value.trim(),S.target]);
-  if(term.value.trim()!==w)return;
-  cur={lang:han(w)?'zh':'en',arti:'',pinyin:'',...(cur||{}),term:w,penjelasan:String(v.penjelasan||''),contoh:String(v.contoh||''),jenis:String(v.jenis||(cur&&cur.jenis)||'')};
-  if(!cur.arti&&v.arti)cur.arti=String(v.arti);if(!cur.pinyin&&v.pinyin)cur.pinyin=String(v.pinyin);
-  show(cur);sayBtn.hidden=!canSpeak;guard.hidden=true;showExp()}
- catch(e){exp.textContent=e&&e.code=='bad_key'?'Gemini did not accept the API key. Check it in Settings.':e&&e.code=='no_key'?'Add your Gemini API key in Settings, under AI explanations.':e&&e.code=='quota'?'Gemini limit reached. Wait a minute and try again.':'Could not reach Gemini. Check your connection and try again.'}};
+ try{if(await aiTranslate(w,null))showExp()}
+ catch(e){exp.textContent=AIERR[e&&e.code]||'Could not reach Gemini. Check your connection and try again.'}};
 ctxbtn.onclick=()=>{const on=ctx.style.display=='none';ctx.style.display=on?'block':'none';ctxbtn.textContent=on?'− Context':'+ Context';if(on)ctx.focus()};
 form.querySelector('#save').onclick=()=>doSave(false);
 function doSave(force){const w=term.value.trim();if(!w){term.focus();return}
- if(busy&&!force){saveQueued=true;mean.className='mean wait';mean.textContent='Saving once the meaning loads…';return}
+ if((busy||aiPending)&&!force){saveQueued=true;if(aiPending)srcl.textContent='Saving once Gemini answers…';else{mean.className='mean wait';mean.textContent='Saving once the meaning loads…'}
+  clearTimeout(saveT);if(aiPending)saveT=setTimeout(()=>{if(saveQueued&&aiPending&&cur){saveQueued=false;aiPending=false;ctrl&&ctrl.abort();doSave(true)}},4000);return}
+ clearTimeout(saveT);
  const r=cur||lookup(w);
  const opts=!r&&!force?suggest(w).slice(0,2):[];
  if(opts.length){guard.hidden=false;
@@ -253,7 +277,7 @@ function doSave(force){const w=term.value.trim();if(!w){term.focus();return}
   guard.querySelector('[data-asis]').onclick=()=>doSave(true);return}
  if(!title.hidden||title.value.trim())S.title=title.value.trim();
  const x=r||{},before=snap();
- const created=addCard({term:w,lang:x.lang||(han(w)?'zh':'en'),meaning:x.arti||'',pinyin:x.pinyin||'',type:kind(x.jenis),exp:x.penjelasan?(x.penjelasan+(x.contoh?' Example: '+x.contoh:'')):'',ctx:ctx.value.trim(),title:S.title});
+ const created=addCard({term:w,lang:x.lang||(han(w)?'zh':'en'),meaning:x.arti||'',alt:(x.alt||[]).join(', '),pinyin:x.pinyin||'',type:kind(x.jenis),exp:x.penjelasan?(x.penjelasan+(x.contoh?' Example: '+x.contoh:'')):'',ctx:ctx.value.trim(),title:S.title});
  save();term.value='';ctx.value='';ctx.style.display='none';ctxbtn.textContent='+ Context';cur=null;idle();
  if(MODE=='app')closeSheet();else term.focus();render();
  if(created)toast(`Saved “${w}” · +5 XP`,()=>{restore(before);toast('Save undone')});else toast(`“${w}” is already in your library`);
@@ -319,7 +343,7 @@ function renderReview(el){const c=nextCard();
   ?`<p class="ask">What does it mean?</p><div class="term"${zh}>${esc(c.term)}</div>${audio}${c.ctx?`<div class="scr sm"><p class="subl"${zh}>${hilite(c.ctx,c.term)}</p></div>`:''}`
   :`<p class="ask">Which ${langName(c.lang)} word means this?</p><div class="term">${esc(c.meaning)}</div>${c.ctx?`<div class="scr sm"><p class="subl"${zh}>${cloze(c.ctx,c.term)}</p></div>`:''}`;
  const back=dir=='recog'
-  ?`<div class="ansm">${esc(c.meaning||'No meaning saved.')}</div>${c.pinyin?`<div class="py">${esc(c.pinyin)}</div>`:''}`
+  ?`<div class="ansm">${esc(c.meaning||'No meaning saved.')}</div>${c.pinyin?`<div class="py">${esc(c.pinyin)}</div>`:''}${c.alt?`<p class="src">Also: ${esc(c.alt)}</p>`:''}`
   :`<div class="ansm"${zh}>${esc(c.term)}</div>${c.pinyin?`<div class="py">${esc(c.pinyin)}</div>`:''}${audio}`;
  el.innerHTML=`<div class="rvtop"><span>${Math.min(sess.done+1,tot)} of ${tot}</span><span class="mute">${langName(c.lang)} · ${label(c)}</span></div><div class="meter thin"><i style="width:${tot?Math.round(sess.done/tot*100):0}%"></i></div>
 <article class="rcard">${front}${showAns?`<div class="ans">${back}${c.type?`<span class="tag">${esc(kind(c.type))}</span>`:''}${c.exp?`<p class="exp">${esc(c.exp)}</p>`:''}${c.title?`<p class="src">${esc(c.title)}${hasPos(c)?' · '+fmtT(c.pos):''}</p>`:''}</div>`:''}</article>
@@ -367,7 +391,7 @@ function exportAnki(){if(!S.cards.length){setIo('There are no words to export ye
  const rows=S.cards.map(c=>[q(c.term+(c.ctx?' — '+c.ctx:'')),q([c.meaning,c.pinyin,c.exp,c.title&&('From: '+c.title)].filter(Boolean).join(' · ')),q(['translog',c.lang,c.type].filter(Boolean).join(' '))].join(','));
  give(`translog-anki-${dstamp()}.csv`,'text/csv','#separator:Comma\n#html:false\n#columns:Front,Back,Tags\n#tags column:3\n'+rows.join('\n'))}
 function cleanCard(c){return{id:Date.now()+Math.random(),created:+c.created||now(),due:+c.due||now(),s:+c.s||0,d:+c.d||0,state:[0,1,2,3].includes(+c.state)?+c.state:0,last:+c.last||0,reps:+c.reps||0,
- term:String(c.term).trim(),lang:String(c.lang||(han(c.term)?'zh':'en')),meaning:String(c.meaning||''),pinyin:String(c.pinyin||''),type:String(c.type||''),exp:String(c.exp||''),ctx:String(c.ctx||''),title:String(c.title||''),pos:c.pos!==null&&c.pos!==''&&Number.isFinite(+c.pos)?+c.pos:null}}
+ term:String(c.term).trim(),lang:String(c.lang||(han(c.term)?'zh':'en')),meaning:String(c.meaning||''),alt:String(c.alt||''),pinyin:String(c.pinyin||''),type:String(c.type||''),exp:String(c.exp||''),ctx:String(c.ctx||''),title:String(c.title||''),pos:c.pos!==null&&c.pos!==''&&Number.isFinite(+c.pos)?+c.pos:null}}
 function mergeCards(arr){let n=0;for(const c of arr){if(!c||typeof c.term!='string'||!c.term.trim())continue;
  if(S.cards.some(x=>x.lang==c.lang&&x.term.toLowerCase()==c.term.trim().toLowerCase()))continue;S.cards.push(cleanCard(c));n++}return n}
 async function importFile(f){try{const d=JSON.parse(await f.text());if(!d||!Array.isArray(d.cards))throw 0;
@@ -378,9 +402,11 @@ async function importFile(f){try{const d=JSON.parse(await f.text());if(!d||!Arra
 function renderSettings(el){
  const hrs=[6,7,8,12,17,19,20,21,22];if(S.remind>=0&&!hrs.includes(S.remind))hrs.push(S.remind);hrs.sort((a,b)=>a-b);
  el.innerHTML=`<section class="grp"><h2 class="sech">Translation</h2><div class="fld"><label for="sTarget">Translate into</label><select id="sTarget">${Object.entries(LANGS).map(([k,v])=>`<option value="${k}"${S.target==k?' selected':''}>${v}</option>`).join('')}</select>
-<p class="fhint">Words are translated on this phone. The first word in a new language downloads a language pack of about 30 MB, so connect to the internet once.</p></div></section>
-<section class="grp"><h2 class="sech">AI explanations</h2><div class="fld"><label for="sKey">Gemini API key</label><input id="sKey" type="password" autocomplete="off" spellcheck="false" placeholder="${CFG.hasKey?'Key saved. Paste a new key to replace it.':'Paste your key'}">
-<p class="fhint">Explain uses Google Gemini with your own key. Get a free key at <a href="https://aistudio.google.com/apikey" style="color:var(--ink)">aistudio.google.com/apikey</a>. The key stays on this phone.</p></div>
+</div>
+<div class="fld"><label for="sEng">Translation engine</label><select id="sEng"><option value="ai"${S.engine!='offline'?' selected':''}>Gemini: most accurate</option><option value="offline"${S.engine=='offline'?' selected':''}>On this phone only</option></select>
+<p class="fhint">${S.engine=='offline'?'Fast and works offline, but less accurate for slang and idioms. The first word in a new language downloads a language pack of about 30 MB.':CFG.hasKey?'Reads the word in context, like a native speaker, and lists other meanings. Needs internet. A quick on-phone translation shows first.':'Gemini needs your API key, added below. Until then, words are translated on this phone.'}</p></div></section>
+<section class="grp"><h2 class="sech">Gemini</h2><div class="fld"><label for="sKey">Gemini API key</label><input id="sKey" type="password" autocomplete="off" spellcheck="false" placeholder="${CFG.hasKey?'Key saved. Paste a new key to replace it.':'Paste your key'}">
+<p class="fhint">Gemini translates words in context and powers Explain, using your own key. Get a free key at <a href="https://aistudio.google.com/apikey" style="color:var(--ink)">aistudio.google.com/apikey</a>. The key stays on this phone.</p></div>
 <div class="fld"><label for="sModel">Model</label><input id="sModel" autocomplete="off" spellcheck="false" value="${esc(CFG.model||'')}"></div>
 <div class="acts"><button class="sec" id="sKeySave">Save key</button>${CFG.hasKey?'<button class="ghost" id="sKeyDel">Remove key</button>':''}</div></section>
 <section class="grp"><h2 class="sech">Review</h2><div class="fld"><label for="sNpd">New words per day<output id="vNpd">${S.npd}</output></label><input type="range" id="sNpd" min="5" max="50" step="5" value="${S.npd}"></div>
@@ -390,6 +416,7 @@ function renderSettings(el){
 <section class="grp"><h2 class="sech">Backup</h2><p class="fhint" style="margin-top:0">${S.cards.length} ${S.cards.length==1?'word is':'words are'} stored on this phone only. Export a backup now and then.</p><div class="acts"><button class="sec" id="sEx">Export backup</button><button class="sec" id="sAnki">Export to Anki</button><label class="filebtn">Import backup<input type="file" id="sImp" accept="application/json,.json,text/plain" hidden></label></div><p class="note" id="ioMsg" aria-live="polite">${esc(ioText)}</p></section>
 <section class="grp"><p class="fhint" style="margin:0">Translog ${esc(CFG.version||'')}</p></section>`;
  el.querySelector('#sTarget').onchange=e=>{S.target=e.target.value;save();toast(`Translating into ${LANGS[S.target]}`)};
+ el.querySelector('#sEng').onchange=e=>{S.engine=e.target.value;save();renderSettings(el);toast(S.engine=='offline'?'Translating on this phone only':'Translating with Gemini')};
  const npd=el.querySelector('#sNpd'),ret=el.querySelector('#sRet');
  npd.oninput=()=>{el.querySelector('#vNpd').textContent=npd.value};npd.onchange=()=>{S.npd=+npd.value;save()};
  ret.oninput=()=>{el.querySelector('#vRet').textContent=ret.value+'%'};ret.onchange=()=>{S.ret=+ret.value/100;save()};
