@@ -38,7 +38,8 @@ class Bridge(private val activity: WebActivity) {
         activity.js("__tl.done($id,${JSONObject.quote(json.toString())})")
     }
 
-    private fun fail(id: Int, code: String) = done(id, JSONObject().put("ok", false).put("code", code))
+    private fun fail(id: Int, code: String, msg: String = "") =
+        done(id, JSONObject().put("ok", false).put("code", code).put("msg", msg.take(300)))
 
     private fun online(): Boolean {
         val cm = app.getSystemService(ConnectivityManager::class.java) ?: return true
@@ -104,9 +105,9 @@ class Bridge(private val activity: WebActivity) {
                         .put("alt", JSONArray(v.alternatives)),
                 )
             } catch (e: GeminiException) {
-                fail(id, e.code)
+                fail(id, e.code, e.message ?: "")
             } catch (e: Exception) {
-                fail(id, if (!online()) "offline" else "failed")
+                fail(id, if (!online()) "offline" else "failed", "${e.javaClass.simpleName}: ${e.message ?: ""}")
             }
         }
     }

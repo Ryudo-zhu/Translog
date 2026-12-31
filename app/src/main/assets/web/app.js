@@ -94,7 +94,7 @@ window.__tl={
  saved(ok,msg){setIo(msg);if(ok)toast(msg)},
  msg(m){toast(m)},
  theme(d){setTheme(d)},
- resume(){load();if(MODE=='capture'&&wtab=='catat'&&!term.value)focusTerm();render()},
+ resume(){try{if(TL&&TL.config)Object.assign(CFG,JSON.parse(TL.config()))}catch(e){}load();if(MODE=='capture'&&wtab=='catat'&&!term.value)focusTerm();render()},
  open(tab){if(MODE=='app'){closeSheet();appTab=NAVI[tab]?tab:'home';showAns=false;sess={done:0};renderApp()}},
  back(){if(MODE=='app'){if(sheetOpen()){closeSheet();return true}if(appTab!='home'){appTab='home';showAns=false;renderApp();return true}return false}
   if(wtab!='catat'){wtab='catat';showAns=false;renderWin();return true}return false}};
@@ -126,7 +126,7 @@ function suggest(input){const q=input.trim().toLowerCase().replace(/\s+/g,' ');i
 const LANGS={id:'Indonesian',en:'English',ms:'Malay',vi:'Vietnamese',th:'Thai',tl:'Filipino'};
 const JENIS={umum:'common',istilah:'term',kasar:'vulgar'};
 const kind=j=>JENIS[j]||j||'';
-function lookup(term){if(S.target!='id')return null;const k=term.trim().toLowerCase();return DICT[k]?{...DICT[k]}:null}
+function lookup(term){if(S.target!='id')return null;const k=term.trim().toLowerCase();return DICT[k]?{...DICT[k],local:true}:null}
 async function translate(w,onNote){const local=lookup(w);if(local)return local;
  if(!TL)return null;
  const r=await nat('translate',[w,S.target],onNote);
@@ -221,7 +221,7 @@ const useAI=()=>!!(TL&&CFG.hasKey&&S.engine!='offline');
 const AIC=new Map();let aiPending=false,saveT=null;
 function show(r){if(!r){mean.className='mean wait';mean.textContent=TL?'No meaning found. Check the spelling, or tap Explain.':'Translation runs in the Android app.';py.textContent='';srcl.textContent='';return}
  mean.className='mean';mean.innerHTML=esc(r.arti||'')+(r.jenis?`<span class="tag">${esc(kind(r.jenis))}</span>`:'');py.textContent=r.pinyin||'';
- srcl.textContent=r.alt&&r.alt.length?'Also: '+r.alt.join(' · '):''}
+ srcl.textContent=r.ai?'Gemini'+(r.alt&&r.alt.length?' · Also: '+r.alt.join(' · '):''):r.local?'':TL?'On-phone translation'+(S.engine!='offline'&&!CFG.hasKey?' · Add a Gemini key in Settings for better meanings':''):''}
 const ERR={offline:'No internet. Translog needs it once to download each language pack.',failed:'Could not translate. Try again.',no_bridge:'Translation runs in the Android app.'};
 const AIERR={bad_key:'Gemini did not accept the API key. Check it in Settings.',no_key:'Add your Gemini API key in Settings, under Gemini.',quota:'Gemini limit reached. Wait a minute and try again.'};
 /* Ask Gemini for a context-aware meaning (plus explanation, alternatives). Cached per word, context and language. */
@@ -248,8 +248,8 @@ function run(fromChip){clearTimeout(timer);clearTimeout(stimer);clearTimeout(sav
   if(r)sayBtn.hidden=!canSpeak;
   if(ai){aiPending=true;if(r)srcl.textContent='Checking the meaning with Gemini…';else{mean.className='mean wait';mean.textContent='Translating with Gemini…'}
    try{await aiTranslate(w,my)}catch(e){if(my.signal.aborted)return;
-    if(r)srcl.textContent=e&&e.code=='quota'?'Gemini limit reached. Showing the on-phone translation.':'';
-    else{mean.className='mean wait';mean.textContent=AIERR[e&&e.code]||(err?ERR[err.code]||ERR.failed:'No meaning found. Check the spelling.')}}
+    if(r)srcl.textContent=e&&e.code=='quota'?'Gemini limit reached. Showing the on-phone translation.':'Gemini did not answer'+(e&&e.msg?': '+e.msg.slice(0,140):'')+'. Showing the on-phone translation.';
+    else{mean.className='mean wait';mean.textContent=AIERR[e&&e.code]||(err?ERR[err.code]||ERR.failed:'No meaning found. Check the spelling.');if(e&&e.msg&&!AIERR[e.code])srcl.textContent='Gemini: '+e.msg.slice(0,140)}}
    if(my.signal.aborted)return;aiPending=false}
   if(saveQueued){saveQueued=false;doSave(!cur&&!!err)}},local?120:(useAI()?550:400))}
 term.addEventListener('input',()=>run(false));
@@ -262,7 +262,7 @@ form.querySelector('#explain').onclick=async()=>{const w=term.value.trim();exp.s
  if(!CFG.hasKey){exp.innerHTML='Explain uses Google Gemini. Add your API key in Settings, under Gemini.';return}
  exp.textContent='Explaining…';
  try{if(await aiTranslate(w,null))showExp()}
- catch(e){exp.textContent=AIERR[e&&e.code]||'Could not reach Gemini. Check your connection and try again.'}};
+ catch(e){exp.textContent=AIERR[e&&e.code]||('Could not reach Gemini'+(e&&e.msg?': '+e.msg.slice(0,140):'. Check your connection and try again.'))}};
 ctxbtn.onclick=()=>{const on=ctx.style.display=='none';ctx.style.display=on?'block':'none';ctxbtn.textContent=on?'− Context':'+ Context';if(on)ctx.focus()};
 form.querySelector('#save').onclick=()=>doSave(false);
 function doSave(force){const w=term.value.trim();if(!w){term.focus();return}
@@ -408,7 +408,7 @@ function renderSettings(el){
 <section class="grp"><h2 class="sech">Gemini</h2><div class="fld"><label for="sKey">Gemini API key</label><input id="sKey" type="password" autocomplete="off" spellcheck="false" placeholder="${CFG.hasKey?'Key saved. Paste a new key to replace it.':'Paste your key'}">
 <p class="fhint">Gemini translates words in context and powers Explain, using your own key. Get a free key at <a href="https://aistudio.google.com/apikey" style="color:var(--ink)">aistudio.google.com/apikey</a>. The key stays on this phone.</p></div>
 <div class="fld"><label for="sModel">Model</label><input id="sModel" autocomplete="off" spellcheck="false" value="${esc(CFG.model||'')}"></div>
-<div class="acts"><button class="sec" id="sKeySave">Save key</button>${CFG.hasKey?'<button class="ghost" id="sKeyDel">Remove key</button>':''}</div></section>
+<div class="acts"><button class="sec" id="sKeySave">Save key</button>${CFG.hasKey?'<button class="sec" id="sKeyTest">Test key</button><button class="ghost" id="sKeyDel">Remove key</button>':''}</div><p class="note" id="keyMsg" aria-live="polite"></p></section>
 <section class="grp"><h2 class="sech">Review</h2><div class="fld"><label for="sNpd">New words per day<output id="vNpd">${S.npd}</output></label><input type="range" id="sNpd" min="5" max="50" step="5" value="${S.npd}"></div>
 <div class="fld"><label for="sRet">Target retention<output id="vRet">${Math.round(S.ret*100)}%</output></label><input type="range" id="sRet" min="80" max="95" step="1" value="${Math.round(S.ret*100)}"><p class="fhint">A higher target means you forget less often, but words come back more often.</p></div></section>
 <section class="grp"><h2 class="sech">Reminders</h2><div class="fld"><label for="sRem">Daily review reminder</label><select id="sRem"><option value="-1"${S.remind<0?' selected':''}>Off</option>${hrs.map(h=>`<option value="${h}"${S.remind==h?' selected':''}>${pad2(h)}:00</option>`).join('')}</select><p class="fhint">You get a notification at this time when words are due.</p></div></section>
@@ -425,6 +425,9 @@ function renderSettings(el){
   if(!TL||!TL.setGemini){toast('Keys are saved in the Android app.');return}
   if(!k&&!CFG.hasKey){toast('Paste a key first.');el.querySelector('#sKey').focus();return}
   try{TL.setGemini(k,m);if(k)CFG.hasKey=true;CFG.model=m||CFG.model;toast(k?'Gemini key saved':'Model saved');renderSettings(el)}catch(e){toast('Could not save the key.')}};
+ const kt=el.querySelector('#sKeyTest');if(kt)kt.onclick=async()=>{const m=el.querySelector('#keyMsg');m.textContent='Asking Gemini…';
+  try{const v=await nat('explain',['break a leg','en','','',S.target]);m.textContent=`Gemini works. “break a leg” = ${v.arti}`}
+  catch(e){m.textContent=(AIERR[e&&e.code]||'Gemini did not answer.')+(e&&e.msg?' Details: '+e.msg.slice(0,200):'')}};
  const kd=el.querySelector('#sKeyDel');if(kd)kd.onclick=()=>{try{TL.setGemini('-','');CFG.hasKey=false;toast('Gemini key removed');renderSettings(el)}catch(e){}};
  el.querySelector('#sEx').onclick=exportJson;el.querySelector('#sAnki').onclick=exportAnki;
  el.querySelector('#sImp').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)importFile(f)}}
