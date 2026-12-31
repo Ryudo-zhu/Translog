@@ -223,11 +223,11 @@ function show(r){if(!r){mean.className='mean wait';mean.textContent=TL?'No meani
  mean.className='mean';mean.innerHTML=esc(r.arti||'')+(r.jenis?`<span class="tag">${esc(kind(r.jenis))}</span>`:'');py.textContent=r.pinyin||'';
  srcl.textContent=r.ai?'Gemini'+(r.alt&&r.alt.length?' · Also: '+r.alt.join(' · '):''):r.local?'':TL?'On-phone translation'+(S.engine!='offline'&&!CFG.hasKey?' · Add a Gemini key in Settings for better meanings':''):''}
 const ERR={offline:'No internet. Translog needs it once to download each language pack.',failed:'Could not translate. Try again.',no_bridge:'Translation runs in the Android app.'};
-const AIERR={bad_key:'Gemini did not accept the API key. Check it in Settings.',no_key:'Add your Gemini API key in Settings, under Gemini.',quota:'Gemini limit reached. Wait a minute and try again.'};
+const AIERR={bad_key:'Gemini did not accept the API key. Check it in Settings.',no_key:'Add your Gemini API key in Settings, under Gemini.',quota:'Gemini limit reached. Wait a minute and try again.',timeout:'Gemini took too long to answer.'};
 /* Ask Gemini for a context-aware meaning (plus explanation, alternatives). Cached per word, context and language. */
 async function aiTranslate(w,my){const c=ctx.value.trim(),key=S.target+'|'+w.toLowerCase()+'|'+c;
  let v=AIC.get(key);
- if(!v){v=await nat('explain',[w,cur?cur.lang:(han(w)?'zh':'en'),c,title.value.trim(),S.target]);AIC.set(key,v)}
+ if(!v){v=await Promise.race([nat('explain',[w,cur?cur.lang:(han(w)?'zh':'en'),c,title.value.trim(),S.target]),new Promise((_,rej)=>setTimeout(()=>rej({code:'timeout',msg:'no answer after 25 seconds'}),25000))]);AIC.set(key,v)}
  if(my&&my.signal.aborted||term.value.trim()!==w)return false;
  const alt=(Array.isArray(v.alt)?v.alt:[]).map(String).filter(x=>x&&x.toLowerCase()!=String(v.arti||'').toLowerCase()).slice(0,3);
  cur={lang:han(w)?'zh':'en',pinyin:'',...(cur||{}),term:w,arti:String(v.arti||(cur&&cur.arti)||''),alt,jenis:String(v.jenis||(cur&&cur.jenis)||''),
@@ -248,7 +248,7 @@ function run(fromChip){clearTimeout(timer);clearTimeout(stimer);clearTimeout(sav
   if(r)sayBtn.hidden=!canSpeak;
   if(ai){aiPending=true;if(r)srcl.textContent='Checking the meaning with Gemini…';else{mean.className='mean wait';mean.textContent='Translating with Gemini…'}
    try{await aiTranslate(w,my)}catch(e){if(my.signal.aborted)return;
-    if(r)srcl.textContent=e&&e.code=='quota'?'Gemini limit reached. Showing the on-phone translation.':'Gemini did not answer'+(e&&e.msg?': '+e.msg.slice(0,140):'')+'. Showing the on-phone translation.';
+    if(r)srcl.textContent=e&&(e.code=='quota'||e.code=='timeout')?AIERR[e.code]+' Showing the on-phone translation.':'Gemini did not answer'+(e&&e.msg?': '+e.msg.slice(0,140):'')+'. Showing the on-phone translation.';
     else{mean.className='mean wait';mean.textContent=AIERR[e&&e.code]||(err?ERR[err.code]||ERR.failed:'No meaning found. Check the spelling.');if(e&&e.msg&&!AIERR[e.code])srcl.textContent='Gemini: '+e.msg.slice(0,140)}}
    if(my.signal.aborted)return;aiPending=false}
   if(saveQueued){saveQueued=false;doSave(!cur&&!!err)}},local?120:(useAI()?550:400))}
@@ -426,7 +426,7 @@ function renderSettings(el){
   if(!k&&!CFG.hasKey){toast('Paste a key first.');el.querySelector('#sKey').focus();return}
   try{TL.setGemini(k,m);if(k)CFG.hasKey=true;CFG.model=m||CFG.model;toast(k?'Gemini key saved':'Model saved');renderSettings(el)}catch(e){toast('Could not save the key.')}};
  const kt=el.querySelector('#sKeyTest');if(kt)kt.onclick=async()=>{const m=el.querySelector('#keyMsg');m.textContent='Asking Gemini…';
-  try{const v=await nat('explain',['break a leg','en','','',S.target]);m.textContent=`Gemini works. “break a leg” = ${v.arti}`}
+  const t0=Date.now();try{const v=await nat('explain',['break a leg','en','','',S.target]);m.textContent=`Gemini works (${((Date.now()-t0)/1000).toFixed(1)} s). “break a leg” = ${v.arti}`}
   catch(e){m.textContent=(AIERR[e&&e.code]||'Gemini did not answer.')+(e&&e.msg?' Details: '+e.msg.slice(0,200):'')}};
  const kd=el.querySelector('#sKeyDel');if(kd)kd.onclick=()=>{try{TL.setGemini('-','');CFG.hasKey=false;toast('Gemini key removed');renderSettings(el)}catch(e){}};
  el.querySelector('#sEx').onclick=exportJson;el.querySelector('#sAnki').onclick=exportAnki;
