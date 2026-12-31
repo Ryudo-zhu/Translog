@@ -96,6 +96,44 @@ def kaikki():
     return False
 
 
+SKIP_TAGS = {"obsolete", "archaic", "dialectal", "rare", "dated", "historical"}
+
+
+def indonesian_inverted():
+    """Indonesian Wiktionary entries with short English glosses, inverted (gloss -> Indonesian word).
+    Added after the other sources, so they only append extra meanings or fill missing words."""
+    url = "https://kaikki.org/dictionary/Indonesian/kaikki.org-dictionary-Indonesian.jsonl.gz"
+    try:
+        resp = open_url(url)
+    except Exception as e:  # noqa: BLE001
+        print("indonesian: failed:", e)
+        return False
+    text = io.TextIOWrapper(gzip.GzipFile(fileobj=resp), encoding="utf-8")
+    n = 0
+    before = len(entries)
+    for line in text:
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        word, pos = d.get("word", ""), d.get("pos", "")
+        if not word or word[0].isupper() or pos in ("name", "character", "symbol", "suffix", "prefix", "affix"):
+            continue
+        for s in d.get("senses") or []:
+            if s.get("form_of") or s.get("alt_of") or SKIP_TAGS & set(s.get("tags") or []):
+                continue
+            for g in s.get("glosses") or []:
+                g = re.sub(r"\([^)]*\)", "", g).strip()
+                for piece in re.split(r"[;,]", g):
+                    piece = piece.strip().lower()
+                    piece = re.sub(r"^(to|a|an|the) ", "", piece)
+                    if re.fullmatch(r"[a-z][a-z' -]{0,30}", piece) and len(piece.split()) <= 3:
+                        add(piece, pos, word)
+                        n += 1
+    print(f"indonesian: {n} inverted pairs, {len(entries) - before} new English headwords")
+    return True
+
+
 def freedict():
     try:
         db = json.load(open_url("https://freedict.org/freedict-database.json"))
@@ -139,6 +177,7 @@ def freedict():
 def main():
     ok_k = kaikki()
     ok_f = freedict()
+    indonesian_inverted()
     if not (ok_k or ok_f):
         sys.exit("no source could be read")
     rows = []
@@ -152,7 +191,7 @@ def main():
         f.write("# License: CC BY-SA 4.0 / GFDL. https://en.wiktionary.org/wiki/Wiktionary:Copyrights\n")
         f.write("\n".join(rows) + "\n")
     print(f"wrote {len(rows)} headwords to {OUT}")
-    for w in ["ghost", "break a leg", "swamped", "run", "get", "awkward", "nail", "long shot", "hang out", "cringe"]:
+    for w in ["swim", "happy", "angry", "tired", "ghost", "break a leg", "swamped", "run", "get", "awkward", "nail", "long shot", "hang out", "cringe"]:
         e = entries.get(w)
         print(f"  {w}: {e['m'][:MAX_MEANINGS] if e else '-'}")
 

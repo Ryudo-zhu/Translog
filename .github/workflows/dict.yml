@@ -24,3 +24,6 @@ jobs:
           name: dict-en-id
           path: app/src/main/assets/web/dict-en-id.tsv
           retention-days: 7
+      # Also print the file (gzip + base64) in the log, for review where artifacts can't be downloaded.
+      - name: Print dictionary
+        run: gzip -9c app/src/main/assets/web/dict-en-id.tsv | base64 -w 100 | sed 's/^/DICTB64:/'
